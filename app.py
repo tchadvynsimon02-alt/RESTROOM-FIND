@@ -1,3 +1,35 @@
+from supabase import create_client
+
+# Connect to LAVÉ database
+
+SUPABASE_URL = st.secrets["SUPABASE_URL"]
+SUPABASE_KEY = st.secrets["SUPABASE_KEY"]
+
+supabase = create_client(
+    SUPABASE_URL,
+    SUPABASE_KEY
+)
+
+# TEST LAVE DATABASE CONNECTION
+
+try:
+
+    response = (
+        supabase
+        .table("restrooms")
+        .select("id")
+        .limit(1)
+        .execute()
+    )
+
+    st.success("LAVÉ DATABASE CONNECTED!")
+
+except Exception as error:
+
+    st.error("Database connection failed.")
+    st.write(str(error))
+
+
 import streamlit as st
 import requests
 import folium
