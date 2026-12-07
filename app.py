@@ -88,22 +88,24 @@ if "longitude" not in st.session_state:
 # WELCOME SCREEN
 # --------------------------------
 
+# WELCOME SCREEN
+
 if not st.session_state.entered:
 
     st.markdown("""
-    <div style="text-align:center; margin-top:120px;">
+<div class="lave-logo">
+    <div class="logo-box">L</div>
+    <div class="logo-box">A</div>
+    <div class="logo-box">V</div>
+    <div class="logo-box">É</div>
+</div>
 
-        <span class="logo-box">L</span>
-        <span class="logo-box">A</span>
-        <span class="logo-box">V</span>
-        <span class="logo-box">É</span>
+<div class="tagline">
+    FIND A RESTROOM. WHEREVER YOU ARE.
+</div>
+""", unsafe_allow_html=True)
 
-        <p style="letter-spacing:3px; margin-top:30px;">
-        FIND A RESTROOM. WHEREVER YOU ARE.
-        </p>
-
-    </div>
-    """, unsafe_allow_html=True)
+    st.write("")
 
     col1, col2, col3 = st.columns([1, 1, 1])
 
@@ -113,7 +115,6 @@ if not st.session_state.entered:
 
             st.session_state.entered = True
             st.rerun()
-
 
 # --------------------------------
 # DISTANCE CALCULATOR
