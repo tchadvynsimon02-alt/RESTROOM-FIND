@@ -364,7 +364,7 @@ if st.session_state.entered:
         radius = st.selectbox(
             "SEARCH DISTANCE",
             [500, 1000, 2000, 5000, 10000],
-            index=2,
+            index=4,
             format_func=lambda x: f"{x / 1000:g} km"
             if x >= 1000 else f"{x} meters"
         )
