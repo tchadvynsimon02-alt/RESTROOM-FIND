@@ -10,6 +10,10 @@ from streamlit_geolocation import streamlit_geolocation
 from streamlit_folium import st_folium
 
 
+# ==========================================
+# PAGE SETTINGS
+# ==========================================
+
 st.set_page_config(
     page_title="LAVÉ",
     page_icon="🚻",
@@ -18,9 +22,9 @@ st.set_page_config(
 )
 
 
-# =====================================
+# ==========================================
 # SESSION STATE
-# =====================================
+# ==========================================
 
 defaults = {
     "entered": False,
@@ -28,6 +32,8 @@ defaults = {
     "longitude": None,
     "restrooms": [],
     "search_performed": False,
+    "osm_count": 0,
+    "database_count": 0,
 }
 
 for key, value in defaults.items():
@@ -35,9 +41,9 @@ for key, value in defaults.items():
         st.session_state[key] = value
 
 
-# =====================================
+# ==========================================
 # BRANDING
-# =====================================
+# ==========================================
 
 st.markdown("""
 <style>
@@ -49,6 +55,10 @@ st.markdown("""
 
 * {
     font-family: 'Courier New', monospace;
+}
+
+h1, h2, h3 {
+    color: #B6FF00;
 }
 
 .logo-container {
@@ -71,10 +81,10 @@ st.markdown("""
     opacity: 0;
 }
 
-.logo-box:nth-child(1) {animation-delay:.2s;}
-.logo-box:nth-child(2) {animation-delay:.5s;}
-.logo-box:nth-child(3) {animation-delay:.8s;}
-.logo-box:nth-child(4) {animation-delay:1.1s;}
+.logo-box:nth-child(1) { animation-delay: .2s; }
+.logo-box:nth-child(2) { animation-delay: .5s; }
+.logo-box:nth-child(3) { animation-delay: .8s; }
+.logo-box:nth-child(4) { animation-delay: 1.1s; }
 
 @keyframes appear {
     from {
@@ -104,21 +114,21 @@ div.stButton > button {
     width: 100%;
 }
 
-h1, h2, h3 {
-    color: #B6FF00;
+div.stButton > button:hover {
+    background: white;
+    color: black;
 }
 
 </style>
 """, unsafe_allow_html=True)
 
 
-# =====================================
+# ==========================================
 # SUPABASE CONNECTION
-# =====================================
+# ==========================================
 
 @st.cache_resource
 def connect_database():
-
     return create_client(
         st.secrets["SUPABASE_URL"],
         st.secrets["SUPABASE_KEY"]
@@ -126,19 +136,17 @@ def connect_database():
 
 
 try:
-
     supabase = connect_database()
     database_connected = True
 
 except Exception:
-
     supabase = None
     database_connected = False
 
 
-# =====================================
+# ==========================================
 # WELCOME SCREEN
-# =====================================
+# ==========================================
 
 if not st.session_state.entered:
 
@@ -158,22 +166,20 @@ if not st.session_state.entered:
     _, center, _ = st.columns([1, 1, 1])
 
     with center:
-
         if st.button("EXPLORE LAVÉ"):
-
             st.session_state.entered = True
             st.rerun()
 
     st.stop()
 
 
-# =====================================
+# ==========================================
 # DISTANCE CALCULATION
-# =====================================
+# ==========================================
 
 def calculate_distance(lat1, lon1, lat2, lon2):
 
-    radius = 6371
+    earth_radius = 6371
 
     lat1 = math.radians(float(lat1))
     lat2 = math.radians(float(lat2))
@@ -188,11 +194,15 @@ def calculate_distance(lat1, lon1, lat2, lon2):
         * math.sin(dlon / 2) ** 2
     )
 
-    return radius * 2 * math.atan2(
+    return earth_radius * 2 * math.atan2(
         math.sqrt(a),
         math.sqrt(1 - a)
     )
 
+
+# ==========================================
+# INFORMATION HELPERS
+# ==========================================
 
 def display_value(value, fallback="Not listed"):
 
@@ -232,9 +242,9 @@ def form_boolean(value):
     return None
 
 
-# =====================================
+# ==========================================
 # LOCATION SEARCH
-# =====================================
+# ==========================================
 
 def search_location(place):
 
@@ -264,9 +274,9 @@ def search_location(place):
     )
 
 
-# =====================================
+# ==========================================
 # OPENSTREETMAP SEARCH
-# =====================================
+# ==========================================
 
 def search_openstreetmap(lat, lon, radius):
 
@@ -279,9 +289,9 @@ def search_openstreetmap(lat, lon, radius):
     [out:json][timeout:45];
 
     (
-      node["amenity"="toilets"](around:{radius},{lat},{lon});
-      way["amenity"="toilets"](around:{radius},{lat},{lon});
-      relation["amenity"="toilets"](around:{radius},{lat},{lon});
+        node["amenity"="toilets"](around:{radius},{lat},{lon});
+        way["amenity"="toilets"](around:{radius},{lat},{lon});
+        relation["amenity"="toilets"](around:{radius},{lat},{lon});
     );
 
     out center tags;
@@ -314,17 +324,17 @@ def search_openstreetmap(lat, lon, radius):
 
                 if item["type"] == "node":
 
-                    lat2 = item.get("lat")
-                    lon2 = item.get("lon")
+                    restroom_lat = item.get("lat")
+                    restroom_lon = item.get("lon")
 
                 else:
 
                     center = item.get("center", {})
 
-                    lat2 = center.get("lat")
-                    lon2 = center.get("lon")
+                    restroom_lat = center.get("lat")
+                    restroom_lon = center.get("lon")
 
-                if lat2 is None or lon2 is None:
+                if restroom_lat is None or restroom_lon is None:
                     continue
 
                 address_parts = [
@@ -333,6 +343,13 @@ def search_openstreetmap(lat, lon, radius):
                     tags.get("addr:city")
                 ]
 
+                distance = calculate_distance(
+                    lat,
+                    lon,
+                    restroom_lat,
+                    restroom_lon
+                )
+
                 results.append({
 
                     "name": tags.get(
@@ -340,21 +357,13 @@ def search_openstreetmap(lat, lon, radius):
                         "Public Restroom"
                     ),
 
-                    "lat": float(lat2),
-                    "lon": float(lon2),
+                    "lat": float(restroom_lat),
+                    "lon": float(restroom_lon),
 
-                    "distance": round(
-                        calculate_distance(
-                            lat,
-                            lon,
-                            lat2,
-                            lon2
-                        ),
-                        2
-                    ),
+                    "distance": round(distance, 2),
 
                     "address": ", ".join(
-                        x for x in address_parts if x
+                        part for part in address_parts if part
                     ) or "Address not listed",
 
                     "city": tags.get(
@@ -399,7 +408,6 @@ def search_openstreetmap(lat, lon, radius):
             return results
 
         except Exception as error:
-
             errors.append(str(error))
 
     raise RuntimeError(
@@ -408,9 +416,9 @@ def search_openstreetmap(lat, lon, radius):
     )
 
 
-# =====================================
+# ==========================================
 # SUPABASE SEARCH
-# =====================================
+# ==========================================
 
 def search_database(lat, lon, radius):
 
@@ -492,9 +500,9 @@ def search_database(lat, lon, radius):
     return results
 
 
-# =====================================
+# ==========================================
 # ADD A RESTROOM
-# =====================================
+# ==========================================
 
 def add_restroom():
 
@@ -508,8 +516,7 @@ def add_restroom():
     if supabase is None:
 
         st.error(
-            "Database unavailable. "
-            "Please try again later."
+            "Database unavailable. Please try again later."
         )
 
         return
@@ -587,19 +594,13 @@ def add_restroom():
 
             return
 
-        full_address = (
-            f"{address}, {city}, {country}"
-        )
+        full_address = f"{address}, {city}, {country}"
 
         try:
 
-            with st.spinner(
-                "Finding the restroom coordinates..."
-            ):
+            with st.spinner("Finding restroom coordinates..."):
 
-                coordinates = search_location(
-                    full_address
-                )
+                coordinates = search_location(full_address)
 
             if coordinates is None:
 
@@ -646,9 +647,7 @@ def add_restroom():
 
             }
 
-            with st.spinner(
-                "Saving your restroom to LAVÉ..."
-            ):
+            with st.spinner("Saving your restroom to LAVÉ..."):
 
                 supabase.table(
                     "restrooms"
@@ -667,45 +666,27 @@ def add_restroom():
 
         except Exception as error:
 
-            st.error(
-                "We couldn't save this restroom."
-            )
+            st.error("We couldn't save this restroom.")
 
             st.code(str(error))
 
 
-# =====================================
+# ==========================================
 # RESTROOM INFORMATION CARDS
-# =====================================
+# ==========================================
 
 def show_restroom_card(restroom):
 
     name = escape(
-        display_value(
-            restroom.get("name"),
-            "Public Restroom"
-        )
+        display_value(restroom.get("name"), "Public Restroom")
     )
 
-    distance = escape(
-        str(restroom.get("distance", "?"))
-    )
+    distance = escape(str(restroom.get("distance", "?")))
 
-    address = escape(
-        display_value(restroom.get("address"))
-    )
-
-    city = escape(
-        display_value(restroom.get("city"))
-    )
-
-    country = escape(
-        display_value(restroom.get("country"))
-    )
-
-    hours = escape(
-        display_value(restroom.get("hours"))
-    )
+    address = escape(display_value(restroom.get("address")))
+    city = escape(display_value(restroom.get("city")))
+    country = escape(display_value(restroom.get("country")))
+    hours = escape(display_value(restroom.get("hours")))
 
     wheelchair = escape(
         yes_no_unknown(restroom.get("wheelchair"))
@@ -715,16 +696,16 @@ def show_restroom_card(restroom):
         yes_no_unknown(restroom.get("baby_changing"))
     )
 
-    fee = escape(
-        display_value(restroom.get("fee"), "Unknown")
+    fee = escape(display_value(restroom.get("fee"), "Unknown"))
+    access = escape(display_value(restroom.get("access_type")))
+    source = escape(display_value(restroom.get("source"), "Unknown"))
+
+    status = str(
+        restroom.get("verification_status", "unverified")
     )
 
-    access = escape(
-        display_value(restroom.get("access_type"))
-    )
-
-    source = escape(
-        display_value(restroom.get("source"), "Unknown")
+    status_label = escape(
+        status.replace("_", " ").title()
     )
 
     lat = restroom.get("lat")
@@ -733,163 +714,156 @@ def show_restroom_card(restroom):
     directions_url = None
 
     if lat is not None and lon is not None:
+
         try:
-            # Use the restroom's coordinates as the exact Google Maps destination.
+
             directions_url = (
                 "https://www.google.com/maps/dir/?api=1"
                 f"&destination={float(lat)},{float(lon)}"
             )
+
         except (TypeError, ValueError):
             directions_url = None
 
-    status = str(
-        restroom.get(
-            "verification_status",
-            "unverified"
-        )
-    )
+    card_html = f"""
+    <div style="
+        background:linear-gradient(145deg,#171717,#101010);
+        border:1px solid #353535;
+        border-left:4px solid #B6FF00;
+        border-radius:13px;
+        padding:20px 22px;
+        margin:12px 0 8px 0;
+        color:white;
+        font-family:Arial,sans-serif;
+    ">
 
-    status_label = escape(
-        status.replace("_", " ").title()
-    )
-
-    st.markdown(
-        f"""
         <div style="
-            background:linear-gradient(145deg,#171717,#101010);
-            border:1px solid #353535;
-            border-left:4px solid #B6FF00;
-            border-radius:13px;
-            padding:20px 22px;
-            margin:12px 0 8px 0;
+            display:flex;
+            justify-content:space-between;
+            gap:12px;
+            flex-wrap:wrap;
         ">
 
-            <div style="
-                display:flex;
-                justify-content:space-between;
-                gap:12px;
-                flex-wrap:wrap;
-            ">
-
-                <div>
-
-                    <div style="
-                        color:#B6FF00;
-                        font-size:11px;
-                        letter-spacing:2px;
-                    ">
-                        🚻 RESTROOM
-                    </div>
-
-                    <div style="
-                        color:white;
-                        font-size:21px;
-                        font-weight:bold;
-                        margin-top:8px;
-                    ">
-                        {name}
-                    </div>
-
-                    <div style="
-                        color:#BDBDBD;
-                        font-size:13px;
-                        margin-top:7px;
-                    ">
-                        {address} · {city} · {country}
-                    </div>
-
+            <div>
+                <div style="
+                    color:#B6FF00;
+                    font-size:11px;
+                    letter-spacing:2px;
+                ">
+                    🚻 RESTROOM
                 </div>
 
                 <div style="
-                    background:#B6FF00;
-                    color:#080808;
-                    padding:9px 12px;
-                    border-radius:8px;
+                    color:white;
+                    font-size:21px;
                     font-weight:bold;
-                    height:fit-content;
+                    margin-top:8px;
                 ">
-                    {distance} km
+                    {name}
                 </div>
 
+                <div style="
+                    color:#BDBDBD;
+                    font-size:13px;
+                    margin-top:7px;
+                ">
+                    {address} · {city} · {country}
+                </div>
             </div>
-
-            <hr style="border-color:#353535;margin:17px 0;">
 
             <div style="
-                display:grid;
-                grid-template-columns:repeat(2,minmax(0,1fr));
-                gap:15px;
+                background:#B6FF00;
+                color:#080808;
+                padding:9px 12px;
+                border-radius:8px;
+                font-weight:bold;
+                height:fit-content;
             ">
-
-                <div>
-                    <div style="color:#929292;font-size:10px;">
-                        OPENING HOURS
-                    </div>
-                    <div style="color:white;margin-top:5px;">
-                        🕒 {hours}
-                    </div>
-                </div>
-
-                <div>
-                    <div style="color:#929292;font-size:10px;">
-                        FEE
-                    </div>
-                    <div style="color:white;margin-top:5px;">
-                        💲 {fee}
-                    </div>
-                </div>
-
-                <div>
-                    <div style="color:#929292;font-size:10px;">
-                        WHEELCHAIR ACCESS
-                    </div>
-                    <div style="color:white;margin-top:5px;">
-                        ♿ {wheelchair}
-                    </div>
-                </div>
-
-                <div>
-                    <div style="color:#929292;font-size:10px;">
-                        BABY CHANGING
-                    </div>
-                    <div style="color:white;margin-top:5px;">
-                        👶 {baby}
-                    </div>
-                </div>
-
-                <div>
-                    <div style="color:#929292;font-size:10px;">
-                        ACCESS TYPE
-                    </div>
-                    <div style="color:white;margin-top:5px;">
-                        🔑 {access}
-                    </div>
-                </div>
-
-                <div>
-                    <div style="color:#929292;font-size:10px;">
-                        LISTING STATUS
-                    </div>
-                    <div style="color:white;margin-top:5px;">
-                        {status_label}
-                    </div>
-                </div>
-
-            </div>
-
-            <hr style="border-color:#353535;margin:17px 0 10px 0;">
-
-            <div style="color:#858585;font-size:11px;">
-                Information source: {source}
+                {distance} km
             </div>
 
         </div>
-        """,
-        unsafe_allow_html=True
-    )
 
-    # Native Streamlit link button opens Google Maps in a new tab.
+        <hr style="border-color:#353535;margin:17px 0;">
+
+        <div style="
+            display:grid;
+            grid-template-columns:repeat(2,minmax(0,1fr));
+            gap:15px;
+        ">
+
+            <div>
+                <div style="color:#929292;font-size:10px;">
+                    OPENING HOURS
+                </div>
+                <div style="color:white;margin-top:5px;">
+                    🕒 {hours}
+                </div>
+            </div>
+
+            <div>
+                <div style="color:#929292;font-size:10px;">
+                    FEE
+                </div>
+                <div style="color:white;margin-top:5px;">
+                    💲 {fee}
+                </div>
+            </div>
+
+            <div>
+                <div style="color:#929292;font-size:10px;">
+                    WHEELCHAIR ACCESS
+                </div>
+                <div style="color:white;margin-top:5px;">
+                    ♿ {wheelchair}
+                </div>
+            </div>
+
+            <div>
+                <div style="color:#929292;font-size:10px;">
+                    BABY CHANGING
+                </div>
+                <div style="color:white;margin-top:5px;">
+                    👶 {baby}
+                </div>
+            </div>
+
+            <div>
+                <div style="color:#929292;font-size:10px;">
+                    ACCESS TYPE
+                </div>
+                <div style="color:white;margin-top:5px;">
+                    🔑 {access}
+                </div>
+            </div>
+
+            <div>
+                <div style="color:#929292;font-size:10px;">
+                    LISTING STATUS
+                </div>
+                <div style="color:white;margin-top:5px;">
+                    {status_label}
+                </div>
+            </div>
+
+        </div>
+
+        <hr style="border-color:#353535;margin:17px 0 10px 0;">
+
+        <div style="color:#858585;font-size:11px;">
+            Information source: {source}
+        </div>
+
+    </div>
+    """
+
+    # DIRECT HTML RENDERING
+    # This avoids Markdown interpreting the card as code.
+
+    st.html(card_html)
+
     if directions_url:
+
         st.link_button(
             "GET DIRECTIONS ↗",
             directions_url,
@@ -897,9 +871,9 @@ def show_restroom_card(restroom):
         )
 
 
-# =====================================
-# MAIN APPLICATION
-# =====================================
+# ==========================================
+# MAIN HEADER
+# ==========================================
 
 st.markdown(
     "<h1>LAVÉ.</h1>",
@@ -909,17 +883,14 @@ st.markdown(
 st.caption("RESTROOM DISCOVERY WORLDWIDE")
 
 if database_connected:
-
     st.success("LAVÉ DATABASE CONNECTED")
-
 else:
-
     st.warning("LAVÉ DATABASE CONNECTION UNAVAILABLE")
 
 
-# =====================================
-# APP NAVIGATION
-# =====================================
+# ==========================================
+# APPLICATION TABS
+# ==========================================
 
 search_tab, add_tab = st.tabs([
     "FIND A RESTROOM",
@@ -927,9 +898,9 @@ search_tab, add_tab = st.tabs([
 ])
 
 
-# =====================================
-# FIND A RESTROOM TAB
-# =====================================
+# ==========================================
+# FIND A RESTROOM
+# ==========================================
 
 with search_tab:
 
@@ -944,6 +915,7 @@ with search_tab:
         if (
             isinstance(location, dict)
             and location.get("latitude") is not None
+            and location.get("longitude") is not None
         ):
 
             st.session_state.latitude = location["latitude"]
@@ -954,7 +926,7 @@ with search_tab:
         with st.form("search_form"):
 
             place = st.text_input(
-                "Search anywhere",
+                "SEARCH ANYWHERE",
                 placeholder="Boston, Toronto, London..."
             )
 
@@ -984,13 +956,13 @@ with search_tab:
 
             except requests.RequestException as error:
 
-                st.error(str(error))
+                st.error(f"Location search failed: {error}")
 
         radius = st.selectbox(
             "SEARCH RADIUS",
             [1000, 2000, 5000, 10000, 20000],
             index=3,
-            format_func=lambda x: f"{x / 1000:g} km"
+            format_func=lambda value: f"{value / 1000:g} km"
         )
 
         if st.button("FIND RESTROOMS NEARBY"):
@@ -1008,9 +980,7 @@ with search_tab:
 
                 try:
 
-                    with st.spinner(
-                        "Searching for restrooms..."
-                    ):
+                    with st.spinner("Searching for restrooms..."):
 
                         database_results = search_database(
                             lat,
@@ -1043,14 +1013,12 @@ with search_tab:
 
                         st.session_state.restrooms = sorted(
                             combined,
-                            key=lambda x: x["distance"]
+                            key=lambda item: item["distance"]
                         )
 
                         st.session_state.search_performed = True
 
-                        st.session_state.osm_count = len(
-                            osm_results
-                        )
+                        st.session_state.osm_count = len(osm_results)
 
                         st.session_state.database_count = len(
                             database_results
@@ -1060,6 +1028,10 @@ with search_tab:
 
                     st.error("Restroom search failed.")
                     st.code(str(error))
+
+    # ======================================
+    # INTERACTIVE MAP
+    # ======================================
 
     with map_column:
 
@@ -1084,38 +1056,42 @@ with search_tab:
             for restroom in st.session_state.restrooms:
 
                 popup_html = f"""
-                <div style="font-family:Arial;width:240px;color:#171717;">
+                <div style="
+                    font-family:Arial;
+                    width:240px;
+                    color:#171717;
+                ">
 
                     <b>
-                    {escape(str(restroom.get("name","Public Restroom")))}
+                        {escape(str(restroom.get("name", "Public Restroom")))}
                     </b>
 
                     <p>
-                        Distance: {restroom.get("distance","?")} km
+                        Distance: {restroom.get("distance", "?")} km
                     </p>
 
                     <p>
-                        Address: {escape(str(restroom.get("address","Not listed")))}
+                        Address: {escape(str(restroom.get("address", "Not listed")))}
                     </p>
 
                     <p>
-                        Hours: {escape(str(restroom.get("hours","Not listed")))}
+                        Hours: {escape(str(restroom.get("hours", "Not listed")))}
                     </p>
 
                     <p>
-                        Fee: {escape(str(restroom.get("fee","Unknown")))}
+                        Fee: {escape(str(restroom.get("fee", "Unknown")))}
                     </p>
 
                     <p>
-                        Wheelchair: {escape(str(restroom.get("wheelchair","Unknown")))}
+                        Wheelchair: {escape(str(restroom.get("wheelchair", "Unknown")))}
                     </p>
 
                     <p>
-                        Baby changing: {escape(str(restroom.get("baby_changing","Unknown")))}
+                        Baby changing: {escape(str(restroom.get("baby_changing", "Unknown")))}
                     </p>
 
                     <p>
-                        Access: {escape(str(restroom.get("access_type","Not listed")))}
+                        Access: {escape(str(restroom.get("access_type", "Not listed")))}
                     </p>
 
                 </div>
@@ -1158,6 +1134,10 @@ with search_tab:
                 "Search for a location to display the map."
             )
 
+    # ======================================
+    # RESTROOM RESULTS
+    # ======================================
+
     if st.session_state.search_performed:
 
         st.divider()
@@ -1170,20 +1150,19 @@ with search_tab:
 
             st.metric(
                 "OpenStreetMap listings",
-                st.session_state.get("osm_count", 0)
+                st.session_state.osm_count
             )
 
         with col2:
 
             st.metric(
                 "LAVÉ database listings",
-                st.session_state.get("database_count", 0)
+                st.session_state.database_count
             )
 
         if st.session_state.restrooms:
 
             for restroom in st.session_state.restrooms:
-
                 show_restroom_card(restroom)
 
         else:
@@ -1193,18 +1172,20 @@ with search_tab:
             )
 
 
-# =====================================
-# ADD A RESTROOM TAB
-# =====================================
+# ==========================================
+# ADD A RESTROOM
+# ==========================================
 
 with add_tab:
 
     add_restroom()
 
 
-# =====================================
+# ==========================================
 # FOOTER
-# =====================================
+# ==========================================
+
+st.divider()
 
 st.caption(
     "LAVÉ | FIND A RESTROOM. WHEREVER YOU ARE."
