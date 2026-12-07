@@ -730,14 +730,17 @@ def show_restroom_card(restroom):
     lat = restroom.get("lat")
     lon = restroom.get("lon")
 
-    directions_url = ""
+    directions_url = None
 
     if lat is not None and lon is not None:
-
-        directions_url = (
-            f"https://www.google.com/maps/dir/?api=1"
-            f"&destination={lat}%2C{lon}"
-        )
+        try:
+            # Use the restroom's coordinates as the exact Google Maps destination.
+            directions_url = (
+                "https://www.google.com/maps/dir/?api=1"
+                f"&destination={float(lat)},{float(lon)}"
+            )
+        except (TypeError, ValueError):
+            directions_url = None
 
     status = str(
         restroom.get(
@@ -885,21 +888,12 @@ def show_restroom_card(restroom):
         unsafe_allow_html=True
     )
 
+    # Native Streamlit link button opens Google Maps in a new tab.
     if directions_url:
-
-        st.markdown(
-            f'<a href="{directions_url}" target="_blank" style="'
-            'display:inline-block;'
-            'background:#B6FF00;'
-            'color:#080808;'
-            'padding:10px 16px;'
-            'border-radius:6px;'
-            'text-decoration:none;'
-            'font-weight:bold;'
-            'font-size:12px;'
-            'margin-bottom:18px;">'
-            'GET DIRECTIONS ↗</a>',
-            unsafe_allow_html=True
+        st.link_button(
+            "GET DIRECTIONS ↗",
+            directions_url,
+            help="Open Google Maps directions to this restroom."
         )
 
 
@@ -1097,31 +1091,31 @@ with search_tab:
                     </b>
 
                     <p>
-                    Distance: {restroom.get("distance","?")} km
+                        Distance: {restroom.get("distance","?")} km
                     </p>
 
                     <p>
-                    Address: {escape(str(restroom.get("address","Not listed")))}
+                        Address: {escape(str(restroom.get("address","Not listed")))}
                     </p>
 
                     <p>
-                    Hours: {escape(str(restroom.get("hours","Not listed")))}
+                        Hours: {escape(str(restroom.get("hours","Not listed")))}
                     </p>
 
                     <p>
-                    Fee: {escape(str(restroom.get("fee","Unknown")))}
+                        Fee: {escape(str(restroom.get("fee","Unknown")))}
                     </p>
 
                     <p>
-                    Wheelchair: {escape(str(restroom.get("wheelchair","Unknown")))}
+                        Wheelchair: {escape(str(restroom.get("wheelchair","Unknown")))}
                     </p>
 
                     <p>
-                    Baby changing: {escape(str(restroom.get("baby_changing","Unknown")))}
+                        Baby changing: {escape(str(restroom.get("baby_changing","Unknown")))}
                     </p>
 
                     <p>
-                    Access: {escape(str(restroom.get("access_type","Not listed")))}
+                        Access: {escape(str(restroom.get("access_type","Not listed")))}
                     </p>
 
                 </div>
