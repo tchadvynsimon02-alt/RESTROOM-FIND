@@ -2,32 +2,49 @@ import streamlit as st
 import requests
 import folium
 import math
-import time
 
 from supabase import create_client
 from streamlit_geolocation import streamlit_geolocation
 from streamlit_folium import st_folium
 
 
-# ==========================================
-# LAVE CONFIGURATION
-# ==========================================
-
 st.set_page_config(
     page_title="LAVÉ",
     page_icon="🚻",
-    layout="wide"
+    layout="wide",
+    initial_sidebar_state="collapsed"
 )
 
-# ==========================================
-# BRAND DESIGN
-# ==========================================
+
+# =====================================
+# SESSION STATE
+# =====================================
+
+if "entered" not in st.session_state:
+    st.session_state.entered = False
+
+if "latitude" not in st.session_state:
+    st.session_state.latitude = None
+
+if "longitude" not in st.session_state:
+    st.session_state.longitude = None
+
+if "restrooms" not in st.session_state:
+    st.session_state.restrooms = []
+
+if "search_performed" not in st.session_state:
+    st.session_state.search_performed = False
+
+
+# =====================================
+# BRANDING
+# =====================================
 
 st.markdown("""
 <style>
 
 .stApp {
-    background-color: #080808;
+    background: #080808;
     color: white;
 }
 
@@ -35,17 +52,22 @@ st.markdown("""
     font-family: 'Courier New', monospace;
 }
 
-h1, h2, h3 {
-    color: #B6FF00;
+.logo-container {
+    display: flex;
+    justify-content: center;
+    gap: 12px;
+    margin-top: 130px;
 }
 
 .logo-box {
-    display: inline-block;
+    width: 85px;
+    height: 90px;
     border: 2px solid #B6FF00;
+    display: flex;
+    align-items: center;
+    justify-content: center;
     color: #B6FF00;
     font-size: 55px;
-    padding: 10px 18px;
-    margin: 5px;
     animation: appear 0.8s ease forwards;
     opacity: 0;
 }
@@ -66,29 +88,42 @@ h1, h2, h3 {
     }
 }
 
+.tagline {
+    text-align: center;
+    color: white;
+    letter-spacing: 3px;
+    margin-top: 30px;
+    font-size: 14px;
+}
+
 div.stButton > button {
-    background-color: #B6FF00;
+    background: #B6FF00;
     color: black;
+    border: none;
     border-radius: 4px;
     font-weight: bold;
     width: 100%;
+}
+
+h1, h2, h3 {
+    color: #B6FF00;
 }
 
 </style>
 """, unsafe_allow_html=True)
 
 
-# ==========================================
+# =====================================
 # SUPABASE CONNECTION
-# ==========================================
+# =====================================
 
 @st.cache_resource
 def connect_database():
 
-    url = st.secrets["SUPABASE_URL"]
-    key = st.secrets["SUPABASE_KEY"]
-
-    return create_client(url, key)
+    return create_client(
+        st.secrets["SUPABASE_URL"],
+        st.secrets["SUPABASE_KEY"]
+    )
 
 
 try:
@@ -98,62 +133,44 @@ try:
 except Exception as error:
     supabase = None
     database_connected = False
-    database_error = str(error)
 
 
-# ==========================================
-# SESSION STATE
-# ==========================================
-
-defaults = {
-    "entered": False,
-    "latitude": None,
-    "longitude": None,
-    "restrooms": [],
-    "search_performed": False,
-    "search_location_name": ""
-}
-
-for key, value in defaults.items():
-
-    if key not in st.session_state:
-        st.session_state[key] = value
-
-
-# ==========================================
+# =====================================
 # WELCOME SCREEN
-# ==========================================
+# =====================================
 
 if not st.session_state.entered:
 
     st.markdown("""
-<div style="text-align:center; margin-top:120px;">
+    <div class="logo-container">
+        <div class="logo-box">L</div>
+        <div class="logo-box">A</div>
+        <div class="logo-box">V</div>
+        <div class="logo-box">É</div>
+    </div>
 
-    <span class="logo-box">L</span>
-    <span class="logo-box">A</span>
-    <span class="logo-box">V</span>
-    <span class="logo-box">É</span>
+    <div class="tagline">
+        FIND A RESTROOM. WHEREVER YOU ARE.
+    </div>
+    """, unsafe_allow_html=True)
 
-    <p style="letter-spacing:3px; margin-top:30px;">
-    FIND A RESTROOM. WHEREVER YOU ARE.
-    </p>
+    st.write("")
 
-</div>
-""", unsafe_allow_html=True)
+    left, center, right = st.columns([1, 1, 1])
 
-    col1, col2, col3 = st.columns([1, 1, 1])
-
-    with col2:
+    with center:
 
         if st.button("EXPLORE LAVÉ"):
 
             st.session_state.entered = True
             st.rerun()
 
+    st.stop()
 
-# ==========================================
+
+# =====================================
 # DISTANCE CALCULATION
-# ==========================================
+# =====================================
 
 def calculate_distance(lat1, lon1, lat2, lon2):
 
@@ -178,16 +195,14 @@ def calculate_distance(lat1, lon1, lat2, lon2):
     )
 
 
-# ==========================================
-# WORLDWIDE LOCATION SEARCH
-# ==========================================
+# =====================================
+# LOCATION SEARCH
+# =====================================
 
 def search_location(place):
 
-    url = "https://nominatim.openstreetmap.org/search"
-
     response = requests.get(
-        url,
+        "https://nominatim.openstreetmap.org/search",
         params={
             "q": place,
             "format": "json",
@@ -212,9 +227,9 @@ def search_location(place):
     )
 
 
-# ==========================================
-# OPENSTREETMAP RESTROOM SEARCH
-# ==========================================
+# =====================================
+# OPENSTREETMAP SEARCH
+# =====================================
 
 def search_openstreetmap(lat, lon, radius):
 
@@ -266,14 +281,10 @@ def search_openstreetmap(lat, lon, radius):
                 tags = item.get("tags", {})
 
                 if item["type"] == "node":
-
                     lat2 = item.get("lat")
                     lon2 = item.get("lon")
-
                 else:
-
                     center = item.get("center", {})
-
                     lat2 = center.get("lat")
                     lon2 = center.get("lon")
 
@@ -285,57 +296,29 @@ def search_openstreetmap(lat, lon, radius):
                 )
 
                 results.append({
-
-                    "name": tags.get(
-                        "name", "Public Restroom"
-                    ),
-
+                    "name": tags.get("name", "Public Restroom"),
                     "lat": lat2,
                     "lon": lon2,
-
                     "distance": round(distance, 2),
-
-                    "wheelchair": tags.get(
-                        "wheelchair", "Unknown"
-                    ),
-
-                    "hours": tags.get(
-                        "opening_hours", "Not listed"
-                    ),
-
-                    "fee": tags.get(
-                        "fee", "Unknown"
-                    ),
-
-                    "access": tags.get(
-                        "access", "Not specified"
-                    ),
-
-                    "changing_table": tags.get(
-                        "changing_table", "Unknown"
-                    ),
-
+                    "wheelchair": tags.get("wheelchair", "Unknown"),
+                    "hours": tags.get("opening_hours", "Not listed"),
+                    "fee": tags.get("fee", "Unknown"),
                     "source": "OpenStreetMap"
-
                 })
 
             return results
 
         except Exception as error:
+            errors.append(str(error))
 
-            errors.append(f"{server}: {error}")
-
-    raise RuntimeError(
-        "All OpenStreetMap services failed: "
-        + " | ".join(errors)
-    )
+    raise RuntimeError("OpenStreetMap services failed: " + " | ".join(errors))
 
 
-# ==========================================
-# LAVE DATABASE SEARCH
-# ==========================================
+# =====================================
+# SUPABASE SEARCH
+# =====================================
 
-def search_lave_database(lat, lon, radius):
+def search_database(lat, lon, radius):
 
     if supabase is None:
         return []
@@ -352,10 +335,7 @@ def search_lave_database(lat, lon, radius):
 
     for item in response.data:
 
-        if item.get("latitude") is None:
-            continue
-
-        if item.get("longitude") is None:
+        if item.get("latitude") is None or item.get("longitude") is None:
             continue
 
         distance = calculate_distance(
@@ -368,364 +348,234 @@ def search_lave_database(lat, lon, radius):
         if distance * 1000 <= radius:
 
             results.append({
-
                 "name": item.get("name") or "LAVÉ Restroom",
-
                 "lat": float(item["latitude"]),
                 "lon": float(item["longitude"]),
-
                 "distance": round(distance, 2),
-
-                "wheelchair": item.get(
-                    "wheelchair_accessible"
-                ),
-
-                "hours": item.get(
-                    "opening_hours"
-                ) or "Not listed",
-
-                "fee": item.get("fee"),
-
-                "access": item.get(
-                    "access_type"
-                ) or "Not specified",
-
-                "changing_table": item.get(
-                    "baby_changing"
-                ),
-
+                "wheelchair": item.get("wheelchair_accessible", "Unknown"),
+                "hours": item.get("opening_hours", "Not listed"),
+                "fee": item.get("fee", "Unknown"),
                 "source": "LAVÉ Database"
-
             })
 
     return results
 
 
-# ==========================================
-# COMBINE BOTH DATA SOURCES
-# ==========================================
-
-def combine_results(database_results, map_results):
-
-    combined = list(database_results)
-
-    for restroom in map_results:
-
-        duplicate = False
-
-        for existing in combined:
-
-            distance = calculate_distance(
-                restroom["lat"],
-                restroom["lon"],
-                existing["lat"],
-                existing["lon"]
-            )
-
-            if distance < 0.05:
-
-                duplicate = True
-                break
-
-        if not duplicate:
-            combined.append(restroom)
-
-    return sorted(
-        combined,
-        key=lambda x: x["distance"]
-    )
-
-
-# ==========================================
+# =====================================
 # MAIN APPLICATION
-# ==========================================
+# =====================================
 
-if st.session_state.entered:
+st.markdown("<h1>LAVÉ.</h1>", unsafe_allow_html=True)
 
-    st.markdown(
-        "<h1>LAVÉ.</h1>",
-        unsafe_allow_html=True
-    )
+st.caption("RESTROOM DISCOVERY WORLDWIDE")
 
-    st.caption("RESTROOM DISCOVERY WORLDWIDE")
+if database_connected:
+    st.success("LAVÉ DATABASE CONNECTED")
+else:
+    st.warning("LAVÉ DATABASE CONNECTION UNAVAILABLE")
 
-    if database_connected:
-        st.success("LAVÉ DATABASE CONNECTED")
 
-    else:
-        st.warning(
-            "LAVÉ DATABASE CONNECTION UNAVAILABLE"
+map_column, search_column = st.columns([1.3, 1])
+
+
+with search_column:
+
+    st.subheader("FIND A RESTROOM")
+
+    location = streamlit_geolocation()
+
+    if isinstance(location, dict):
+
+        if location.get("latitude") is not None:
+
+            st.session_state.latitude = location["latitude"]
+            st.session_state.longitude = location["longitude"]
+
+            st.success("Location detected!")
+
+    with st.form("search_form"):
+
+        place = st.text_input(
+            "Search anywhere",
+            placeholder="Boston, Toronto, London..."
         )
 
-    st.divider()
+        search_button = st.form_submit_button("SEARCH LOCATION")
 
-    map_column, search_column = st.columns([1.3, 1])
+    if search_button and place:
 
-    # ======================================
-    # SEARCH PANEL
-    # ======================================
+        try:
 
-    with search_column:
+            coordinates = search_location(place)
 
-        st.subheader("FIND A RESTROOM")
+            if coordinates:
 
-        st.write("YOUR CURRENT LOCATION")
+                st.session_state.latitude = coordinates[0]
+                st.session_state.longitude = coordinates[1]
+                st.session_state.search_performed = False
 
-        location = streamlit_geolocation()
-
-        if isinstance(location, dict):
-
-            lat = location.get("latitude")
-            lon = location.get("longitude")
-
-            if lat is not None and lon is not None:
-
-                st.session_state.latitude = lat
-                st.session_state.longitude = lon
-
-                st.success("Location detected!")
-
-        st.divider()
-
-        with st.form("worldwide_search"):
-
-            place = st.text_input(
-                "Search any location",
-                placeholder="Boston, Toronto, London..."
-            )
-
-            search_button = st.form_submit_button(
-                "SEARCH LOCATION"
-            )
-
-        if search_button and place:
-
-            try:
-
-                coordinates = search_location(place)
-
-                if coordinates:
-
-                    st.session_state.latitude = coordinates[0]
-                    st.session_state.longitude = coordinates[1]
-
-                    st.session_state.search_location_name = place
-
-                    st.success(f"Location found: {place}")
-
-                else:
-
-                    st.warning("Location not found.")
-
-            except Exception as error:
-
-                st.error("Location search failed.")
-                st.write(str(error))
-
-        radius = st.selectbox(
-            "SEARCH RADIUS",
-            [1000, 2000, 5000, 10000, 20000],
-            index=3,
-            format_func=lambda x: f"{x / 1000:g} km"
-        )
-
-        if st.button("FIND RESTROOMS NEARBY"):
-
-            lat = st.session_state.latitude
-            lon = st.session_state.longitude
-
-            if lat is None or lon is None:
-
-                st.warning(
-                    "Please allow location access or search for a city."
-                )
+                st.success("Location found!")
 
             else:
 
-                with st.spinner(
-                    "LAVÉ is searching for nearby restrooms..."
-                ):
+                st.warning("Location not found.")
 
-                    try:
+        except requests.RequestException as error:
 
-                        database_results = search_lave_database(
-                            lat, lon, radius
-                        )
+            st.error(str(error))
 
-                        map_results = search_openstreetmap(
-                            lat, lon, radius
-                        )
+    radius = st.selectbox(
+        "SEARCH RADIUS",
+        [1000, 2000, 5000, 10000, 20000],
+        index=3,
+        format_func=lambda x: f"{x / 1000:g} km"
+    )
 
-                        final_results = combine_results(
-                            database_results,
-                            map_results
-                        )
-
-                        st.session_state.restrooms = final_results
-
-                        st.session_state.search_performed = True
-
-                        st.session_state.database_count = len(database_results)
-
-                        st.session_state.osm_count = len(map_results)
-
-                    except Exception as error:
-
-                        st.error(
-                            "Restroom search encountered an error."
-                        )
-
-                        st.code(str(error))
-
-    # ======================================
-    # INTERACTIVE MAP
-    # ======================================
-
-    with map_column:
-
-        st.subheader("INTERACTIVE MAP")
+    if st.button("FIND RESTROOMS NEARBY"):
 
         lat = st.session_state.latitude
         lon = st.session_state.longitude
 
-        if lat is not None and lon is not None:
+        if lat is None or lon is None:
 
-            map_object = folium.Map(
-                location=[lat, lon],
-                zoom_start=14,
-                tiles="CartoDB dark_matter"
-            )
+            st.warning("Please share your location or search a city.")
+
+        else:
+
+            try:
+
+                with st.spinner("Searching for restrooms..."):
+
+                    database_results = search_database(
+                        lat, lon, radius
+                    )
+
+                    osm_results = search_openstreetmap(
+                        lat, lon, radius
+                    )
+
+                    combined = list(database_results)
+
+                    for restroom in osm_results:
+
+                        duplicate = any(
+                            calculate_distance(
+                                restroom["lat"],
+                                restroom["lon"],
+                                existing["lat"],
+                                existing["lon"]
+                            ) < 0.05
+                            for existing in combined
+                        )
+
+                        if not duplicate:
+                            combined.append(restroom)
+
+                    st.session_state.restrooms = sorted(
+                        combined,
+                        key=lambda x: x["distance"]
+                    )
+
+                    st.session_state.search_performed = True
+                    st.session_state.osm_count = len(osm_results)
+                    st.session_state.database_count = len(database_results)
+
+            except Exception as error:
+
+                st.error("Restroom search failed.")
+                st.code(str(error))
+
+
+with map_column:
+
+    st.subheader("INTERACTIVE MAP")
+
+    lat = st.session_state.latitude
+    lon = st.session_state.longitude
+
+    if lat is not None and lon is not None:
+
+        map_object = folium.Map(
+            location=[lat, lon],
+            zoom_start=14,
+            tiles="CartoDB dark_matter"
+        )
+
+        folium.Marker(
+            [lat, lon],
+            tooltip="Your Location"
+        ).add_to(map_object)
+
+        for restroom in st.session_state.restrooms:
 
             folium.Marker(
-                [lat, lon],
-                tooltip="Your Location",
-                icon=folium.Icon(
-                    color="blue",
-                    icon="user",
-                    prefix="fa"
+                [restroom["lat"], restroom["lon"]],
+                tooltip=restroom["name"],
+                popup=f"{restroom['name']} - {restroom['distance']} km",
+                icon=folium.DivIcon(
+                    html="""
+                    <div style="
+                    background:#B6FF00;
+                    width:36px;
+                    height:36px;
+                    border-radius:50%;
+                    display:flex;
+                    align-items:center;
+                    justify-content:center;
+                    border:2px solid white;
+                    font-size:18px;
+                    ">🚻</div>
+                    """
                 )
             ).add_to(map_object)
 
-            for restroom in st.session_state.restrooms:
-
-                folium.Marker(
-
-                    [restroom["lat"], restroom["lon"]],
-
-                    tooltip=restroom["name"],
-
-                    popup=f"""
-                    <b>{restroom['name']}</b><br>
-                    Distance: {restroom['distance']} km<br>
-                    Source: {restroom['source']}<br>
-                    Accessibility: {restroom['wheelchair']}
-                    """,
-
-                    icon=folium.DivIcon(
-                        html="""
-                        <div style="
-                            background:#B6FF00;
-                            width:36px;
-                            height:36px;
-                            border-radius:50%;
-                            display:flex;
-                            align-items:center;
-                            justify-content:center;
-                            border:2px solid white;
-                            font-size:18px;
-                        ">🚻</div>
-                        """
-                    )
-
-                ).add_to(map_object)
-
-            st_folium(
-                map_object,
-                width=None,
-                height=600,
-                use_container_width=True,
-                key="lave_map"
-            )
-
-        else:
-
-            st.info(
-                "Search for a location to display the map."
-            )
-
-    # ======================================
-    # SEARCH RESULTS
-    # ======================================
-
-    if st.session_state.search_performed:
-
-        st.divider()
-
-        st.subheader("RESTROOM RESULTS")
-
-        st.write(
-            "OpenStreetMap listings:",
-            st.session_state.osm_count
+        st_folium(
+            map_object,
+            height=600,
+            use_container_width=True,
+            key="lave_map"
         )
 
-        st.write(
-            "LAVÉ database listings:",
-            st.session_state.database_count
-        )
+    else:
 
-        results = st.session_state.restrooms
+        st.info("Search for a location to display the map.")
 
-        if results:
 
-            st.success(
-                f"Found {len(results)} restroom listings!"
-            )
+if st.session_state.search_performed:
 
-            for restroom in results:
+    st.divider()
 
-                with st.container():
+    st.subheader("RESTROOM RESULTS")
 
-                    st.markdown(
-                        f"### 🚻 {restroom['name']}"
-                    )
-
-                    st.write(
-                        f"Distance: {restroom['distance']} km"
-                    )
-
-                    st.write(
-                        f"Accessibility: {restroom['wheelchair']}"
-                    )
-
-                    st.write(
-                        f"Opening hours: {restroom['hours']}"
-                    )
-
-                    st.write(
-                        f"Fee: {restroom['fee']}"
-                    )
-
-                    st.write(
-                        f"Access: {restroom['access']}"
-                    )
-
-                    st.caption(
-                        f"Source: {restroom['source']}"
-                    )
-
-                    st.divider()
-
-        else:
-
-            st.warning(
-                "No restroom listings were returned. "
-                "Try another location or search radius."
-            )
-
-    st.caption(
-        "LAVÉ | FIND A RESTROOM. WHEREVER YOU ARE."
+    st.write(
+        "OpenStreetMap listings:",
+        st.session_state.osm_count
     )
 
-    st.caption(
-        "Map data © OpenStreetMap contributors."
+    st.write(
+        "LAVÉ database listings:",
+        st.session_state.database_count
     )
+
+    if st.session_state.restrooms:
+
+        for restroom in st.session_state.restrooms:
+
+            st.markdown(f"### 🚻 {restroom['name']}")
+
+            st.write(f"Distance: {restroom['distance']} km")
+            st.write(f"Accessibility: {restroom['wheelchair']}")
+            st.write(f"Opening hours: {restroom['hours']}")
+            st.write(f"Fee: {restroom['fee']}")
+
+            st.caption(f"Source: {restroom['source']}")
+
+            st.divider()
+
+    else:
+
+        st.warning("No restroom listings found in this area.")
+
+
+st.caption("LAVÉ | FIND A RESTROOM. WHEREVER YOU ARE.")
+st.caption("Map data © OpenStreetMap contributors.")
